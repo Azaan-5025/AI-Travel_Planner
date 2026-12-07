@@ -1,0 +1,223 @@
+{
+  "dataset_name": "wayfarer_seed_destinations",
+  "version": 1,
+  "disclaimer": "Editorial seed data for a college project. Climate values are general norms, not forecasts. Fares and hotel rates are illustrative, not live prices.",
+  "destinations": [
+    {
+      "city": "Kyoto",
+      "country": "Japan",
+      "aliases": ["kyoto"],
+      "best_season": "March to May",
+      "climate": {
+        "high_c": 23,
+        "low_c": 14,
+        "humidity": 58,
+        "summary": "Mild spring days with cool evenings; light rain is possible."
+      },
+      "flight": { "hours": 9.2, "base_fare_inr": 42000 },
+      "highlights": [
+        "Fushimi Inari shrine at sunrise",
+        "Arashiyama bamboo grove",
+        "Nishiki market food walk",
+        "Gion laneways in the evening"
+      ],
+      "hotels": [
+        {
+          "name": "Machiya Lane House",
+          "area": "Gion",
+          "price_per_night_inr": 14200,
+          "style": "premium"
+        }
+      ]
+    },
+    {
+      "city": "Lisbon",
+      "country": "Portugal",
+      "aliases": ["lisbon", "lisboa"],
+      "best_season": "April to June",
+      "climate": {
+        "high_c": 26,
+        "low_c": 17,
+        "humidity": 61,
+        "summary": "Warm, bright days with a steady Atlantic breeze."
+      },
+      "flight": { "hours": 11.4, "base_fare_inr": 51000 },
+      "highlights": [
+        "Tram 28 through Alfama",
+        "Belém and its custard tarts",
+        "Sunset at Senhora do Monte",
+        "Time Out Market tasting"
+      ],
+      "hotels": [
+        {
+          "name": "Miradouro House",
+          "area": "Alfama",
+          "price_per_night_inr": 9600,
+          "style": "comfort"
+        }
+      ]
+    },
+    {
+      "city": "Reykjavík",
+      "country": "Iceland",
+      "aliases": ["reykjavik", "reykjavík"],
+      "best_season": "September to March",
+      "climate": {
+        "high_c": 8,
+        "low_c": 2,
+        "humidity": 74,
+        "summary": "Cold and changeable, with short daylight hours in winter."
+      },
+      "flight": { "hours": 12.5, "base_fare_inr": 58000 },
+      "highlights": [
+        "Golden Circle drive",
+        "Sky Lagoon geothermal soak",
+        "Aurora hunt from Þingvellir",
+        "Harbour walk and seafood lunch"
+      ],
+      "hotels": [
+        {
+          "name": "Harbour Light Rooms",
+          "area": "Old Harbour",
+          "price_per_night_inr": 11800,
+          "style": "comfort"
+        }
+      ]
+    },
+    {
+      "city": "Marrakech",
+      "country": "Morocco",
+      "aliases": ["marrakech", "marrakesh"],
+      "best_season": "October to March",
+      "climate": {
+        "high_c": 29,
+        "low_c": 16,
+        "humidity": 45,
+        "summary": "Warm, dry days; mornings and evenings are pleasant."
+      },
+      "flight": { "hours": 10.1, "base_fare_inr": 47000 },
+      "highlights": [
+        "Jemaa el-Fnaa at dusk",
+        "Majorelle Garden",
+        "Atlas Mountains day trip",
+        "Medina souk wander"
+      ],
+      "hotels": [
+        {
+          "name": "Riad Zitoun Courtyard",
+          "area": "Medina",
+          "price_per_night_inr": 6200,
+          "style": "comfort"
+        }
+      ]
+    },
+    {
+      "city": "Queenstown",
+      "country": "New Zealand",
+      "aliases": ["queenstown"],
+      "best_season": "November to March",
+      "climate": {
+        "high_c": 21,
+        "low_c": 9,
+        "humidity": 66,
+        "summary": "Long summer days with cool mountain nights."
+      },
+      "flight": { "hours": 16.5, "base_fare_inr": 72000 },
+      "highlights": [
+        "Milford Sound cruise",
+        "Skyline Gondola and luge",
+        "Lake Wakatipu trail ride",
+        "Arrowtown historic walk"
+      ],
+      "hotels": [
+        {
+          "name": "Lakeview Alpine Lodge",
+          "area": "Kelvin Heights",
+          "price_per_night_inr": 15200,
+          "style": "premium"
+        }
+      ]
+    },
+    {
+      "city": "Bali",
+      "country": "Indonesia",
+      "aliases": ["bali", "denpasar", "ubud"],
+      "best_season": "April to October",
+      "climate": {
+        "high_c": 30,
+        "low_c": 24,
+        "humidity": 79,
+        "summary": "Hot and humid; afternoon showers are common in the wet season."
+      },
+      "flight": { "hours": 7.4, "base_fare_inr": 31000 },
+      "highlights": [
+        "Tegallalang rice terraces",
+        "Uluwatu temple sunset",
+        "Nusa Penida day boat",
+        "Ubud market and cafés"
+      ],
+      "hotels": [
+        {
+          "name": "Tegal Rice Villa",
+          "area": "Ubud",
+          "price_per_night_inr": 7400,
+          "style": "premium"
+        }
+      ]
+    },
+    {
+      "city": "Rome",
+      "country": "Italy",
+      "aliases": ["rome", "roma"],
+      "best_season": "April to May",
+      "climate": {
+        "high_c": 25,
+        "low_c": 15,
+        "humidity": 57,
+        "summary": "Pleasant spring weather; summer afternoons get hot."
+      },
+      "flight": { "hours": 10.8, "base_fare_inr": 49000 },
+      "highlights": [
+        "Colosseum and Roman Forum",
+        "Trastevere evening walk",
+        "Vatican Museums early entry",
+        "Pantheon and piazza coffee"
+      ],
+      "hotels": [
+        {
+          "name": "Piazza Serena Suites",
+          "area": "Trastevere",
+          "price_per_night_inr": 10400,
+          "style": "premium"
+        }
+      ]
+    },
+    {
+      "city": "Vancouver",
+      "country": "Canada",
+      "aliases": ["vancouver"],
+      "best_season": "June to September",
+      "climate": {
+        "high_c": 22,
+        "low_c": 13,
+        "humidity": 68,
+        "summary": "Mild summer days with occasional coastal drizzle."
+      },
+      "flight": { "hours": 15.2, "base_fare_inr": 68000 },
+      "highlights": [
+        "Stanley Park seawall",
+        "Capilano suspension bridge",
+        "Granville Island market",
+        "Grouse Mountain viewpoint"
+      ],
+      "hotels": [
+        {
+          "name": "Harbour Timber Hotel",
+          "area": "Coal Harbour",
+          "price_per_night_inr": 13100,
+          "style": "comfort"
+        }
+      ]
+    }
+  ]
+}

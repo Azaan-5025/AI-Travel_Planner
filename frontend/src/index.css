@@ -1,0 +1,92 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-cloud font-sans text-ink antialiased;
+  }
+
+  ::selection {
+    @apply bg-amber/40 text-ink;
+  }
+
+  h1,
+  h2,
+  h3 {
+    @apply font-display tracking-tight;
+    font-variation-settings: "SOFT" 0, "WONK" 0;
+  }
+
+  input,
+  select,
+  textarea {
+    @apply outline-none;
+  }
+
+  *:focus-visible {
+    @apply ring-2 ring-pine/50 ring-offset-2 ring-offset-white;
+  }
+}
+
+@layer components {
+  .surface {
+    @apply rounded-3xl border border-ink/5 bg-white shadow-soft;
+  }
+
+  .glass {
+    @apply rounded-3xl border border-white/25 bg-white/10 backdrop-blur-xl;
+  }
+
+  .eyebrow {
+    @apply text-[11px] font-semibold uppercase tracking-[0.22em] text-pine;
+  }
+
+  .field-label {
+    @apply mb-1.5 block text-xs font-semibold uppercase tracking-wider text-ink/55;
+  }
+
+  .field {
+    @apply w-full rounded-xl border border-ink/10 bg-white px-3.5 py-2.5 text-sm text-ink placeholder:text-ink/35 transition focus:border-pine/60 focus:ring-2 focus:ring-pine/15;
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-full bg-pine px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-pine-deep active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 rounded-full border border-ink/15 bg-white/80 px-5 py-2.5 text-sm font-semibold text-ink transition hover:border-ink/30 hover:bg-white;
+  }
+
+  .chip {
+    @apply inline-flex items-center gap-1.5 rounded-full border border-ink/10 bg-white px-3 py-1.5 text-xs font-medium text-ink/70 transition hover:border-pine/30 hover:text-ink;
+  }
+
+  .chip-active {
+    @apply border-pine/20 bg-pine/[0.07] text-pine;
+  }
+}
+
+/* Slim scrollbars inside the workspace panels */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(11, 29, 38, 0.2) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: rgba(11, 29, 38, 0.18);
+  border-radius: 999px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}

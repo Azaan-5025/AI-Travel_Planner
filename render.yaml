@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: wayfarer-ai-api
+    runtime: python
+    buildCommand: "pip install -r backend/requirements.txt"
+    startCommand: "uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port $PORT"
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: APP_ENV
+        value: production
+      - key: APP_ORIGIN
+        sync: false
+      - key: GOOGLE_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: AGENT_TEMPERATURE
+        value: 0.2
+      - key: REQUEST_TIMEOUT_SECONDS
+        value: 120
+    healthCheckPath: /api/health
+    plan: free
+
