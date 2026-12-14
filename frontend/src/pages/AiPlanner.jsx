@@ -44,7 +44,11 @@ const statusTone = {
 export default function AiPlanner() {
   const location = useLocation();
   const [trip] = useState(() => loadTrip() ?? defaultTrip);
-  const [itinerary, setItinerary] = useState(() => loadItinerary());
+  const [itinerary, setItinerary] = useState(() => {
+    const saved = loadItinerary();
+    const currentDestCity = getDestination((loadTrip() ?? defaultTrip).destination).city.toLowerCase();
+    return saved && saved.destination?.toLowerCase() === currentDestCity ? saved : null;
+  });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [health, setHealth] = useState({ checked: false, online: false, data: null });
@@ -144,6 +148,8 @@ export default function AiPlanner() {
       // Ensure health status is confirmed online on successful itinerary response
       setHealth((prev) => ({ ...prev, checked: true, online: true }));
     } catch (err) {
+      clearItinerary();
+      setItinerary(null);
       setError(err.message || "Failed to generate itinerary. Please try again.");
     } finally {
       setLoading(false);
@@ -216,22 +222,36 @@ export default function AiPlanner() {
 
       {/* Error banner */}
       {error ? (
-        <div className="mb-6 rounded-2xl border border-amber/40 bg-amber/10 p-4 text-xs text-ink">
-          <div className="flex items-start justify-between gap-3">
+        <div
+          role="alert"
+          className="mb-6 rounded-2xl border border-red-500/25 bg-red-500/10 p-4 text-xs text-red-950"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-start gap-2.5">
-              <AlertCircle size={16} className="mt-0.5 shrink-0 text-amber-deep" />
+              <AlertCircle size={16} className="mt-0.5 shrink-0 text-red-600" />
               <div>
-                <p className="font-semibold text-ink">Execution Notice</p>
-                <p className="mt-0.5 leading-relaxed text-ink/75">{error}</p>
+                <p className="font-semibold text-red-950">Itinerary Generation Failed</p>
+                <p className="mt-0.5 leading-relaxed text-red-900">{error}</p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => setError(null)}
-              className="text-ink/40 hover:text-ink text-xs underline"
-            >
-              Dismiss
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleGenerate}
+                disabled={loading}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-900 hover:bg-red-50 transition"
+              >
+                <RefreshCw size={12} className={loading ? "animate-spin" : ""} />
+                Retry
+              </button>
+              <button
+                type="button"
+                onClick={() => setError(null)}
+                className="text-red-800/70 hover:text-red-950 text-xs underline px-1"
+              >
+                Dismiss
+              </button>
+            </div>
           </div>
         </div>
       ) : null}
@@ -261,7 +281,7 @@ export default function AiPlanner() {
             {itinerary.notice}
           </p>
         </div>
-      ) : !health.checked || health.online ? (
+      ) : !error && (!health.checked || health.online) ? (
         <SampleDataNote className="mb-6">
           <span className="font-semibold text-ink">LangChain Agent Ready.</span>{" "}
           Click <span className="font-semibold text-pine">"Generate itinerary"</span> below to run the agent with Google Gemini. It will autonomously query the flight, hotel, places and climate datasets.
@@ -275,6 +295,8 @@ export default function AiPlanner() {
           value={
             loading
               ? "Running..."
+              : error
+              ? "Generation Failed"
               : itinerary
               ? isAiPlan ? "Generated (AI)" : "Sample Plan"
               : health.online
@@ -588,6 +610,33 @@ export default function AiPlanner() {
                   </ul>
                 </div>
               ) : null}
+            </section>
+          ) : error ? (
+            /* Clear failure card with retry — never display unrelated Kyoto sample as result */
+            <section className="surface border border-red-500/20 p-6 sm:p-8 text-center">
+              <div className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-red-500/10 text-red-600">
+                <AlertCircle size={22} />
+              </div>
+              <h2 className="mt-4 text-lg font-display text-ink">
+                Could not generate itinerary for {destination.city}
+              </h2>
+              <p className="mx-auto mt-2 max-w-md text-xs leading-relaxed text-ink/65">
+                {error}
+              </p>
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={handleGenerate}
+                  disabled={loading}
+                  className="btn-primary"
+                >
+                  <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
+                  {loading ? "Retrying..." : "Retry generation"}
+                </button>
+                <Link to="/planner" className="btn-ghost text-xs">
+                  Edit trip brief
+                </Link>
+              </div>
             </section>
           ) : (
             /* Illustrative Kyoto example when not generated */

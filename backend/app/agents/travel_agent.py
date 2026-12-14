@@ -2,14 +2,16 @@
 
 Two stages, both using the configured chat model:
 
-1. Research — a tool-calling agent decides which tools to call and summarises
-   what they returned from the travel datasets.
+1. Research — a tool-calling agent (LangChain ``create_agent``) preserves full
+   model response messages (including Gemini ``thought_signature`` metadata)
+   verbatim across multi-step tool-calling turns while gathering dataset facts.
 2. Structure — the model is asked for a validated ``ItineraryDraft`` object so
    the API always returns the same schema.
 
 Budget maths never comes from the model; it is recalculated server-side.
 """
 
+import re
 from typing import Any
 
 from app.core.config import Settings, get_settings
@@ -36,17 +38,49 @@ NOTICE = (
     "availability before travelling; nothing here is bookable."
 )
 
+_SECRET_PATTERNS = (
+    (re.compile(r"AIza[0-9A-Za-z_-]{12,}"), "[REDACTED_GOOGLE_KEY]"),
+    (re.compile(r"sk-[A-Za-z0-9_-]{12,}"), "[REDACTED_API_KEY]"),
+    (re.compile(r"(Bearer\s+)[A-Za-z0-9._-]+", re.IGNORECASE), r"\1[REDACTED]"),
+    (
+        re.compile(
+            r"((?:api[_-]?key|key|token|authorization)\s*[:=]\s*['\"]?)[^\s&'\"]+",
+            re.IGNORECASE,
+        ),
+        r"\1[REDACTED]",
+    ),
+)
+
+
+def _sanitize_error_message(exc: Exception) -> str:
+    """Return a concise, secret-free diagnostic message for server logs."""
+    msg = str(exc) or type(exc).__name__
+    for pattern, replacement in _SECRET_PATTERNS:
+        msg = pattern.sub(replacement, msg)
+    if len(msg) > 500:
+        msg = msg[:497] + "..."
+    return msg
+
+
+def _extract_status_code(exc: Exception) -> int | None:
+    """Extract upstream HTTP status code if exposed by the SDK error."""
+    for attr in ("status_code", "code"):
+        val = getattr(exc, attr, None)
+        if isinstance(val, int) and 100 <= val < 600:
+            return val
+    return None
+
 
 def _require_langchain():
     """Import the LangChain agent pieces lazily so /api/health works without them."""
     try:
-        from langchain.agents import AgentExecutor, create_tool_calling_agent
-        from langchain_core.prompts import ChatPromptTemplate
+        from langchain.agents import create_agent
+        from langchain_core.messages import AIMessage, HumanMessage
     except ImportError as exc:  # pragma: no cover - depends on local install
         raise AgentNotConfigured(
             "LangChain packages are not installed. Run: pip install -r requirements.txt"
         ) from exc
-    return AgentExecutor, create_tool_calling_agent, ChatPromptTemplate
+    return create_agent, AIMessage, HumanMessage
 
 
 def _build_model(settings: Settings) -> tuple[Any, str]:
@@ -89,31 +123,72 @@ def _build_model(settings: Settings) -> tuple[Any, str]:
 
 
 def _build_executor(settings: Settings):
-    AgentExecutor, create_tool_calling_agent, ChatPromptTemplate = _require_langchain()
+    """Build the LangChain tool-calling agent graph preserving full message history."""
+    create_agent, _, _ = _require_langchain()
     from app.agents.prompts import RESEARCH_SYSTEM_PROMPT
     from app.tools.registry import get_tools
 
     tools = get_tools()
     llm, model_name = _build_model(settings)
 
-    prompt = ChatPromptTemplate.from_messages(
-        [
-            ("system", RESEARCH_SYSTEM_PROMPT),
-            ("human", "{input}"),
-            ("placeholder", "{agent_scratchpad}"),
-        ]
-    )
-    agent = create_tool_calling_agent(llm, tools, prompt)
-    executor = AgentExecutor(
-        agent=agent,
+    agent_graph = create_agent(
+        model=llm,
         tools=tools,
-        max_iterations=6,
-        handle_parsing_errors=True,
-        return_intermediate_steps=True,
-        stream_runnable=False,
-        verbose=settings.agent_verbose,
+        system_prompt=RESEARCH_SYSTEM_PROMPT,
+        debug=settings.agent_verbose,
     )
-    return executor, llm, model_name, len(tools)
+    return agent_graph, llm, model_name, len(tools)
+
+
+def _extract_text_from_content(content: Any) -> str:
+    """Extract readable text from AIMessage string or structured content blocks."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for block in content:
+            if isinstance(block, str):
+                parts.append(block)
+            elif isinstance(block, dict) and block.get("type") == "text":
+                text_val = block.get("text")
+                if isinstance(text_val, str):
+                    parts.append(text_val)
+        return "\n".join(p for p in parts if p).strip()
+    return str(content) if content else ""
+
+
+def _extract_research_output(research: Any, ai_message_cls: type) -> tuple[str, list[tuple[str, Any]]]:
+    """Extract summary text and tool-call trace from create_agent or legacy dicts."""
+    if not isinstance(research, dict):
+        return str(research or ""), []
+
+    # Modern LangChain create_agent returns {"messages": [...]}
+    messages = research.get("messages")
+    if isinstance(messages, list) and messages:
+        tool_calls_trace: list[tuple[str, Any]] = []
+        last_ai_text = ""
+
+        for msg in messages:
+            if isinstance(msg, ai_message_cls) or getattr(msg, "type", None) == "ai":
+                for tc in getattr(msg, "tool_calls", None) or []:
+                    name = tc.get("name", "unknown") if isinstance(tc, dict) else getattr(tc, "name", "unknown")
+                    args = tc.get("args", "") if isinstance(tc, dict) else getattr(tc, "args", "")
+                    tool_calls_trace.append((name, args))
+                extracted = _extract_text_from_content(getattr(msg, "content", ""))
+                if extracted:
+                    last_ai_text = extracted
+
+        return last_ai_text, tool_calls_trace
+
+    # Backward-compatible dict handling for legacy/mocked outputs
+    research_text = research.get("output") or ""
+    intermediate_steps = research.get("intermediate_steps") or []
+    legacy_trace: list[tuple[str, Any]] = []
+    for action, _observation in intermediate_steps:
+        legacy_trace.append(
+            (getattr(action, "tool", "unknown"), getattr(action, "tool_input", ""))
+        )
+    return research_text, legacy_trace
 
 
 def run_langchain_agent(trip: TripRequest, destination: dict) -> ItineraryResponse:
@@ -122,6 +197,7 @@ def run_langchain_agent(trip: TripRequest, destination: dict) -> ItineraryRespon
     if not settings.agent_configured:
         raise AgentNotConfigured()
 
+    _, AIMessage, HumanMessage = _require_langchain()
     executor, llm, model_name, tool_count = _build_executor(settings)
 
     from app.agents.prompts import (
@@ -130,20 +206,35 @@ def run_langchain_agent(trip: TripRequest, destination: dict) -> ItineraryRespon
         build_research_prompt,
     )
 
-    # Stage 1 — tool-calling research.
+    # Stage 1 — tool-calling research (preserves raw AIMessage + thought_signature history).
     try:
         research = executor.invoke(
-            {"input": build_research_prompt(trip, destination)}
+            {"messages": [HumanMessage(content=build_research_prompt(trip, destination))]},
+            config={"recursion_limit": 20},
         )
     except Exception as exc:
-        logger.exception("Agent research stage failed")
+        safe_msg = _sanitize_error_message(exc)
+        status_code = _extract_status_code(exc)
+        logger.error(
+            "Agent research stage failed (model=%s, error_type=%s, status=%s): %s",
+            model_name,
+            type(exc).__name__,
+            status_code,
+            safe_msg,
+        )
+        details: dict[str, Any] = {
+            "stage": "research",
+            "reason": type(exc).__name__,
+            "model": model_name,
+        }
+        if status_code is not None:
+            details["status_code"] = status_code
         raise AgentExecutionError(
             "The agent could not gather trip data. Please try again.",
-            details={"stage": "research", "reason": type(exc).__name__},
+            details=details,
         ) from exc
 
-    research_text = research.get("output") or ""
-    intermediate_steps = research.get("intermediate_steps") or []
+    research_text, tool_trace = _extract_research_output(research, AIMessage)
 
     # Stage 2 — structured itinerary.
     try:
@@ -164,16 +255,31 @@ def run_langchain_agent(trip: TripRequest, destination: dict) -> ItineraryRespon
         else:
             draft = raw_draft
     except Exception as exc:
-        logger.exception("Agent formatting stage failed")
+        safe_msg = _sanitize_error_message(exc)
+        status_code = _extract_status_code(exc)
+        logger.error(
+            "Agent formatting stage failed (model=%s, error_type=%s, status=%s): %s",
+            model_name,
+            type(exc).__name__,
+            status_code,
+            safe_msg,
+        )
+        details = {
+            "stage": "format",
+            "reason": type(exc).__name__,
+            "model": model_name,
+        }
+        if status_code is not None:
+            details["status_code"] = status_code
         raise AgentExecutionError(
             "The agent returned an unusable itinerary. Please try again.",
-            details={"stage": "format", "reason": type(exc).__name__},
+            details=details,
         ) from exc
 
     if not isinstance(draft, ItineraryDraft) or not draft.days:
         raise AgentExecutionError(
             "The agent returned an empty itinerary.",
-            details={"stage": "format", "reason": "empty_itinerary"},
+            details={"stage": "format", "reason": "empty_itinerary", "model": model_name},
         )
 
     # Retrieve dataset flights and hotels for grounding and cost analysis
@@ -257,12 +363,12 @@ def run_langchain_agent(trip: TripRequest, destination: dict) -> ItineraryRespon
             detail=f"{model_name} with {tool_count} tools",
         )
     ]
-    for action, _observation in intermediate_steps:
+    for tool_name, tool_input in tool_trace:
         trace.append(
             AgentTraceStep(
-                step=f"tool:{getattr(action, 'tool', 'unknown')}",
+                step=f"tool:{tool_name}",
                 status="ok",
-                detail=str(getattr(action, "tool_input", ""))[:180] or None,
+                detail=str(tool_input)[:180] or None,
             )
         )
     trace.append(

@@ -8,14 +8,23 @@ Covers:
 5. AI execution errors and fallback behavior.
 """
 
+import base64
 import unittest
 from datetime import date
 from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
+from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.tools import BaseTool
 
-from app.agents.travel_agent import _build_model, run_langchain_agent
+from app.agents.travel_agent import (
+    _build_model,
+    _extract_research_output,
+    _sanitize_error_message,
+    run_langchain_agent,
+)
 from app.core.config import Settings, get_settings
 from app.core.errors import AgentExecutionError, AgentNotConfigured
 from app.main import app
@@ -299,6 +308,171 @@ class TestAIExecutionErrorsAndBehavior(unittest.TestCase):
                     err = res.json()["error"]
                     self.assertEqual(err["code"], "agent_execution_failed")
                     self.assertEqual(err["details"]["stage"], "research")
+
+
+class _MultiTurnSignatureCheckingChatModel(BaseChatModel):
+    """Fake multi-step tool-calling model that verifies thought_signature retention."""
+
+    turns: list = []
+    observed_histories: list = []
+    call_index: int = 0
+
+    @property
+    def _llm_type(self) -> str:
+        return "fake-gemini-signature-checker"
+
+    def bind_tools(self, tools, **kwargs):
+        return self
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+        self.observed_histories.append(list(messages))
+        msg = self.turns[self.call_index]
+        self.call_index += 1
+        return ChatResult(generations=[ChatGeneration(message=msg)])
+
+
+class TestThoughtSignatureAndMultiStepAgent(unittest.TestCase):
+    """Regression tests for Gemini thought_signature preservation and multi-step tool calls."""
+
+    def test_thought_signature_preserved_across_multistep_chat_history(self):
+        from langchain_google_genai.chat_models import (
+            _FUNCTION_CALL_THOUGHT_SIGNATURES_MAP_KEY,
+            _parse_chat_history,
+        )
+
+        sig_bytes_1 = b"opaque-gemini-sig-turn-1"
+        sig_bytes_2 = b"opaque-gemini-sig-turn-2"
+        sig_b64_1 = base64.b64encode(sig_bytes_1).decode("ascii")
+        sig_b64_2 = base64.b64encode(sig_bytes_2).decode("ascii")
+
+        ai_turn_1 = AIMessage(
+            content="",
+            tool_calls=[
+                {
+                    "name": "search_flights",
+                    "args": {"origin_city": "Mumbai", "destination_city": "Goa"},
+                    "id": "call_1",
+                },
+                {
+                    "name": "recommend_hotels",
+                    "args": {"destination_city": "Goa"},
+                    "id": "call_2",
+                },
+            ],
+            additional_kwargs={
+                _FUNCTION_CALL_THOUGHT_SIGNATURES_MAP_KEY: {"call_1": sig_b64_1}
+            },
+            response_metadata={"model_provider": "google_genai"},
+        )
+        tm_1 = ToolMessage(tool_call_id="call_1", content='{"options": []}')
+        tm_2 = ToolMessage(tool_call_id="call_2", content='{"hotels": []}')
+
+        ai_turn_2 = AIMessage(
+            content="",
+            tool_calls=[
+                {
+                    "name": "find_places",
+                    "args": {"destination_city": "Goa"},
+                    "id": "call_3",
+                }
+            ],
+            additional_kwargs={
+                _FUNCTION_CALL_THOUGHT_SIGNATURES_MAP_KEY: {"call_3": sig_b64_2}
+            },
+            response_metadata={"model_provider": "google_genai"},
+        )
+        tm_3 = ToolMessage(tool_call_id="call_3", content='{"places": []}')
+
+        _, contents = _parse_chat_history(
+            [HumanMessage(content="Plan Goa"), ai_turn_1, tm_1, tm_2, ai_turn_2, tm_3],
+            model="gemini-3.5-flash-lite",
+        )
+
+        model_turns = [c for c in contents if c.role == "model"]
+        self.assertEqual(len(model_turns), 2)
+
+        # Turn 1's first parallel function call must carry exact Turn 1 thought signature
+        self.assertEqual(model_turns[0].parts[0].function_call.name, "search_flights")
+        self.assertEqual(model_turns[0].parts[0].thought_signature, sig_bytes_1)
+
+        # Turn 2's function call must carry exact Turn 2 thought signature
+        self.assertEqual(model_turns[1].parts[0].function_call.name, "find_places")
+        self.assertEqual(model_turns[1].parts[0].thought_signature, sig_bytes_2)
+
+    def test_create_agent_preserves_thought_signatures_across_turns(self):
+        from langchain.agents import create_agent
+        from langchain_google_genai.chat_models import (
+            _FUNCTION_CALL_THOUGHT_SIGNATURES_MAP_KEY,
+        )
+
+        sig_1 = base64.b64encode(b"sig-step-1").decode("ascii")
+        sig_2 = base64.b64encode(b"sig-step-2").decode("ascii")
+
+        fake_llm = _MultiTurnSignatureCheckingChatModel(
+            turns=[
+                AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "name": "search_flights",
+                            "args": {"origin_city": "Mumbai", "destination_city": "Goa"},
+                            "id": "tc_flights",
+                        }
+                    ],
+                    additional_kwargs={
+                        _FUNCTION_CALL_THOUGHT_SIGNATURES_MAP_KEY: {"tc_flights": sig_1}
+                    },
+                ),
+                AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "name": "recommend_hotels",
+                            "args": {"destination_city": "Goa"},
+                            "id": "tc_hotels",
+                        }
+                    ],
+                    additional_kwargs={
+                        _FUNCTION_CALL_THOUGHT_SIGNATURES_MAP_KEY: {"tc_hotels": sig_2}
+                    },
+                ),
+                AIMessage(content="Gathered SpiceJet flights and Goa hotel options from datasets."),
+            ]
+        )
+
+        graph = create_agent(model=fake_llm, tools=get_tools(), system_prompt="Research assistant")
+        result = graph.invoke(
+            {"messages": [HumanMessage(content="Plan Mumbai to Goa")]},
+            config={"recursion_limit": 10},
+        )
+
+        # Model was called 3 times (multi-step tool calling)
+        self.assertEqual(len(fake_llm.observed_histories), 3)
+
+        # On Turn 3, both Turn 1 and Turn 2 AIMessages still retain exact thought signatures
+        turn_3_ai_msgs = [m for m in fake_llm.observed_histories[2] if isinstance(m, AIMessage)]
+        self.assertEqual(len(turn_3_ai_msgs), 2)
+        self.assertEqual(
+            turn_3_ai_msgs[0].additional_kwargs[_FUNCTION_CALL_THOUGHT_SIGNATURES_MAP_KEY]["tc_flights"],
+            sig_1,
+        )
+        self.assertEqual(
+            turn_3_ai_msgs[1].additional_kwargs[_FUNCTION_CALL_THOUGHT_SIGNATURES_MAP_KEY]["tc_hotels"],
+            sig_2,
+        )
+
+        text, trace = _extract_research_output(result, AIMessage)
+        self.assertIn("SpiceJet", text)
+        self.assertEqual([name for name, _ in trace], ["search_flights", "recommend_hotels"])
+
+    def test_sanitize_error_message_redacts_secrets(self):
+        raw_err = RuntimeError(
+            "Request failed with api_key=AIzaSySecretValue1234567890 and Bearer ya29.secretTokenVal"
+        )
+        sanitized = _sanitize_error_message(raw_err)
+        self.assertNotIn("AIzaSySecretValue1234567890", sanitized)
+        self.assertNotIn("ya29.secretTokenVal", sanitized)
+        self.assertIn("[REDACTED", sanitized)
 
 
 if __name__ == "__main__":
